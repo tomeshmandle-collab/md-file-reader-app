@@ -108,5 +108,40 @@ void main() {
       expect(find.text('File no longer available'), findsOneWidget);
       expect(find.text('gone.md'), findsNothing);
     });
+
+    testWidgets('long-press opens Remove from Recents dialog and deletes entry', (
+      tester,
+    ) async {
+      final entry = RecentFile(
+        filePath: '/storage/emulated/0/Documents/keep_or_remove.md',
+        fileName: 'keep_or_remove.md',
+        lastOpened: DateTime(2026, 2, 10, 9, 45),
+      ).toJson();
+      SharedPreferences.setMockInitialValues({
+        'recent_files': [entry],
+      });
+
+      await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('keep_or_remove.md'), findsOneWidget);
+      expect(find.text('Opened: 2026-02-10 09:45'), findsOneWidget);
+
+      await tester.longPress(find.text('keep_or_remove.md'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Remove from Recents?'), findsOneWidget);
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('keep_or_remove.md'), findsNothing);
+      expect(
+        find.text('No files opened yet. Tap + to open a Markdown file.'),
+        findsOneWidget,
+      );
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('recent_files'), isEmpty);
+    });
   });
 }

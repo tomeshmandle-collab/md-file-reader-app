@@ -17,7 +17,7 @@
 | **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[x] Done` |
 | **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[x] Done` |
 | **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[x] Done` |
-| **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[ ] Not Started` |
+| **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[x] Done` |
 | **Phase 7** | End-to-End Verification, APK Build & Device Smoke Test | `[ ] Not Started` |
 
 ### Baseline Tooling & Check Results
@@ -43,7 +43,7 @@
 | Gradle Wrapper (`android/gradle/wrapper/gradle-wrapper.properties`) | `gradle-9.5.0-all.zip` (updated from `8.4`) | Supports **both** VM OpenJDK 21 and CI Java 17+, and meets Flutter 3.50 minimum (`>= 9.3.1`) | **Phase 1 (Done)** |
 | Android Gradle Plugin & Kotlin (`android/settings.gradle.kts`) | AGP `9.3.1`, Kotlin `2.4.20` (updated from `8.3.2` / `1.9.24`) | Matches Gradle `9.5.0` and Flutter 3.50 minimums (`AGP >= 9.1.1`, `KGP >= 2.4.10`) | **Phase 1 (Done)** |
 | JetBrains Mono `.ttf` font files | Bundled (`JetBrainsMono-Regular.ttf`, `JetBrainsMono-Bold.ttf`, `OFL.txt`) in `assets/fonts/` | Declared under `flutter: fonts:` as `'JetBrainsMono'`; `google_fonts` removed | **Phase 3 (Done)** |
-| GitHub Actions Flutter version (`.github/workflows/build-apk.yml`) | Pinned to `3.24.5` | Align to `3.50.0` (or latest stable) and Java `17` or `21` consistently with Gradle/AGP | **Phase 6** |
+| GitHub Actions Flutter version (`.github/workflows/build-apk.yml`) | Aligned to Flutter `3.50.0` + Java `21` (Temurin) | Includes Flutter/pub & Gradle caching, `flutter analyze`, and `flutter test` before `flutter build apk --release` | **Phase 6 (Done)** |
 | Release Keystore (`android/key.properties` + `.jks`) | Debug signing used for release | Optional for personal sideloading; required before Play Store / public distribution (store via GitHub Secrets, never commit) | **Phase 6/7 (optional)** |
 
 ### B. `pubspec.yaml` Dependency Changes
@@ -215,24 +215,17 @@ Every item below must be removed or replaced during the listed phase:
 ### Phase 6 — Automated Tests, CI/CD Workflow & Documentation
 *Goal: Prevent regressions automatically on every push and document setup/usage accurately.*
 
-- [ ] **6.1 Replace broken `test/widget_test.dart`**
-  - Delete counter test and write real unit + widget tests:
-    - `RecentFile` `toMap`/`fromMap`/`toJson`/`fromJson` serialization tests.
-    - Copy filename generation helper tests (`foo.md` -> `foo_copy.md` -> `foo_copy_1.md`, non-`.md`, no extension, bounded increment).
-    - Extension validation helper tests (`.md`, `.MD`, `.markdown`, `.txt` rejected).
-    - `HomeScreen` empty state & recent file rendering widget tests (mocking `SharedPreferences.setMockInitialValues`).
-    - `ReaderScreen` Preview/Edit toggle & empty file state widget tests.
-- [ ] **6.2 Harden `.github/workflows/build-apk.yml`**
-  - Align `flutter-version` with repo target (`3.50.0` or `channel: stable`) and Java version (`17` or `21`).
-  - Add Gradle/pub caching for faster CI builds.
-  - Add `flutter analyze` and `flutter test` steps **before** `flutter build apk --release`.
-- [ ] **6.3 Update `README.md`**
-  - Replace default Flutter template with real app overview, feature summary, offline architecture notes, build instructions (`flutter pub get`, `flutter test`, `flutter build apk --release`), and CI artifact download instructions.
+- [x] **6.1 Replace broken `test/widget_test.dart`**
+  - Deleted default counter smoke test and replaced `test/widget_test.dart` with `RecentFile` serialization tests (`toMap`/`fromMap`/`toJson`/`fromJson` + error cases) and `MyApp` launch/theme-toggle smoke test, alongside `test/markdown_file_utils_test.dart`, `test/theme_manager_test.dart`, `test/home_screen_test.dart` (including long-press `Remove from Recents?` removal test), and `test/reader_screen_test.dart`.
+- [x] **6.2 Harden `.github/workflows/build-apk.yml`**
+  - Aligned `flutter-version` to `'3.50.0'` (`channel: stable`, `cache: true`) and Java to `'21'` (Temurin), added `pull_request` on `main`, added `actions/cache@v4` for `~/.gradle/caches` and `~/.gradle/wrapper`, added `flutter analyze` and `flutter test` before `flutter build apk --release`, and set `if-no-files-found: error` on `upload-artifact`.
+- [x] **6.3 Update `README.md`**
+  - Replaced default Flutter template with complete Offline MD Editor overview, feature summary, offline architecture notes, project structure, local build/test commands, and GitHub Actions APK download instructions.
 
 **Phase 6 Verification Gate:**
-- [ ] `flutter test` runs the full unit + widget test suite and passes **100%** (0 failures, 0 skipped).
-- [ ] `flutter analyze` passes with **0 issues**.
-- [ ] `.github/workflows/build-apk.yml` syntax is valid and includes `flutter analyze` and `flutter test` before `flutter build apk --release`.
+- [x] `flutter test` runs the full unit + widget test suite and passes **100%** (25/25 passed, 0 failures, 0 skipped).
+- [x] `flutter analyze` passes with **0 issues**.
+- [x] `.github/workflows/build-apk.yml` syntax is valid (`YAML_OK` via `package:yaml`) and includes `flutter analyze` and `flutter test` before `flutter build apk --release`.
 
 ---
 
