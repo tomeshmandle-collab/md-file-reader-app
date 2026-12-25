@@ -14,7 +14,7 @@
 |---|---|---|
 | **Phase 1** | Build, Gradle, Kotlin & Android Launch Fixes | `[x] Done` |
 | **Phase 2** | App Identity, Manifest, Permissions & Startup Lifecycle | `[x] Done` |
-| **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[ ] Not Started` |
+| **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[x] Done` |
 | **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[ ] Not Started` |
 | **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[ ] Not Started` |
 | **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[ ] Not Started` |
@@ -42,7 +42,7 @@
 | Flutter SDK (`3.50.0`), Dart (`3.14.0`), Android SDK (`34`–`36`), `adb` | Installed on VM | Keep; no manual install needed | Already ready |
 | Gradle Wrapper (`android/gradle/wrapper/gradle-wrapper.properties`) | `gradle-9.5.0-all.zip` (updated from `8.4`) | Supports **both** VM OpenJDK 21 and CI Java 17+, and meets Flutter 3.50 minimum (`>= 9.3.1`) | **Phase 1 (Done)** |
 | Android Gradle Plugin & Kotlin (`android/settings.gradle.kts`) | AGP `9.3.1`, Kotlin `2.4.20` (updated from `8.3.2` / `1.9.24`) | Matches Gradle `9.5.0` and Flutter 3.50 minimums (`AGP >= 9.1.1`, `KGP >= 2.4.10`) | **Phase 1 (Done)** |
-| JetBrains Mono `.ttf` font files | Missing (`google_fonts` used online) | Download/vendor `JetBrainsMono-Regular.ttf` & `JetBrainsMono-Bold.ttf` (plus `OFL.txt` license) into `assets/fonts/` | **Phase 3** |
+| JetBrains Mono `.ttf` font files | Bundled (`JetBrainsMono-Regular.ttf`, `JetBrainsMono-Bold.ttf`, `OFL.txt`) in `assets/fonts/` | Declared under `flutter: fonts:` as `'JetBrainsMono'`; `google_fonts` removed | **Phase 3 (Done)** |
 | GitHub Actions Flutter version (`.github/workflows/build-apk.yml`) | Pinned to `3.24.5` | Align to `3.50.0` (or latest stable) and Java `17` or `21` consistently with Gradle/AGP | **Phase 6** |
 | Release Keystore (`android/key.properties` + `.jks`) | Debug signing used for release | Optional for personal sideloading; required before Play Store / public distribution (store via GitHub Secrets, never commit) | **Phase 6/7 (optional)** |
 
@@ -95,7 +95,7 @@ Every item below must be removed or replaced during the listed phase:
   - **Fix applied:** Applied `id("org.jetbrains.kotlin.android")` in `android/app/build.gradle.kts` `plugins {}` block and configured `kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }`.
 - [x] **1.2 Align Gradle Wrapper, AGP, Kotlin & Java versions**
   - **Root cause:** `android/gradle/wrapper/gradle-wrapper.properties:5` uses `gradle-8.4-all.zip`, which fails under OpenJDK 21 (installed on VM) and lags Flutter 3.50 requirements (minimum Gradle `9.3.1`, AGP `9.1.1`, Kotlin `2.4.10`).
-  - **Fix applied:** Updated Gradle wrapper to `9.5.0` (supports both Java 17 and Java 21), updated `com.android.application` in `android/settings.gradle.kts` to `9.3.1` and `org.jetbrains.kotlin.android` to `2.4.20`, added subproject `compileSdk >= 36` alignment in `android/build.gradle.kts` for `file_picker` 8.3.7 compatibility with `flutter_plugin_android_lifecycle`, and restored `+x` executable mode on `android/gradlew`.
+  - **Fix applied:** Updated Gradle wrapper to `9.5.0` (supports both Java 17 and Java 21), updated `com.android.application` in `android/settings.gradle.kts` to `9.3.1` and `org.jetbrains.kotlin.android` to `2.4.20`, and restored `+x` executable mode on `android/gradlew`.
 - [x] **1.3 Lower Gradle JVM heap in `android/gradle.properties`**
   - **Root cause:** `org.gradle.jvmargs=-Xmx8G -XX:MaxMetaspaceSize=4G` (`android/gradle.properties:1`) can cause container OOM kills on CI or smaller machines.
   - **Fix applied:** Set `-Xmx3G -XX:MaxMetaspaceSize=1G`.
@@ -136,31 +136,31 @@ Every item below must be removed or replaced during the listed phase:
 ### Phase 3 — Offline Font Assets & `pubspec.yaml` Dependency Cleanup
 *Goal: Make the app 100% functional offline (no runtime font downloads) and eliminate discontinued/unused packages.*
 
-- [ ] **3.1 Bundle `JetBrains Mono` font locally**
+- [x] **3.1 Bundle `JetBrains Mono` font locally**
   - **Root cause:** `GoogleFonts.getFont('JetBrains Mono')` in `reader_screen.dart` fails in release APKs because `main/AndroidManifest.xml` has no `INTERNET` permission and no `.ttf` files are bundled.
-  - **Fix:** Add `assets/fonts/JetBrainsMono-Regular.ttf` and `assets/fonts/JetBrainsMono-Bold.ttf` (plus license) and declare the font family `'JetBrainsMono'` under `flutter: fonts:` in `pubspec.yaml`.
-  - Update `AppStyles.monospaceFontFamily` in `lib/core/constants.dart:32` to `'JetBrainsMono'` and reference it everywhere instead of hardcoding strings.
-- [ ] **3.2 Clean up `pubspec.yaml` dependencies**
-  - Remove `google_fonts`, `permission_handler`, `cupertino_icons`.
-  - Replace `flutter_markdown` with `flutter_markdown_plus` (update import in `reader_screen.dart:3`).
-  - Add `markdown` (direct dependency) and `path`.
-  - Upgrade `file_picker` to a version with solid Android SAF `pickFiles` + `saveFile` support.
-  - Run `flutter pub get` and verify clean resolution.
+  - **Fix applied:** Downloaded `assets/fonts/JetBrainsMono-Regular.ttf`, `assets/fonts/JetBrainsMono-Bold.ttf`, and `assets/fonts/OFL.txt`, and declared font family `'JetBrainsMono'` in `pubspec.yaml`.
+  - Updated `AppStyles.monospaceFontFamily` in `lib/core/constants.dart:32` to `'JetBrainsMono'` and replaced all `GoogleFonts.getFont(...)` calls in `lib/screens/reader_screen.dart`.
+- [x] **3.2 Clean up `pubspec.yaml` dependencies**
+  - Removed `google_fonts`, `permission_handler`, `cupertino_icons` (and removed `Permission.storage`, `_permissionDenied`, `_buildPermissionBanner()` from `home_screen.dart` and `reader_screen.dart` so the app compiles cleanly without `permission_handler`).
+  - Replaced `flutter_markdown` with `flutter_markdown_plus: ^1.1.0` (updated import in `reader_screen.dart`).
+  - Added `markdown: ^7.3.1` and `path: ^1.9.1` explicitly.
+  - Upgraded `file_picker` to `^13.6.3` (uses `FilePicker.pickFile` / `FilePicker.saveFile` and `android_file_picker 2.4.1`) and `flutter_lints` to `^5.0.0`.
+  - Ran `flutter pub get` cleanly.
 
 **Phase 3 Verification Gate:**
-- [ ] `flutter pub get` completes with exit code 0 and **0 discontinued package warnings**.
-- [ ] `rg -n "google_fonts|permission_handler|cupertino_icons|package:flutter_markdown/" lib/` returns **0 matches**.
-- [ ] `assets/fonts/JetBrainsMono-Regular.ttf` and `JetBrainsMono-Bold.ttf` exist and are bundled in `flutter build apk --debug` (`unzip -l build/app/outputs/flutter-apk/app-debug.apk | grep JetBrainsMono`).
-- [ ] `flutter analyze` has 0 `depend_on_referenced_packages` issues.
+- [x] `flutter pub get` completes with exit code 0 and **0 discontinued package warnings**.
+- [x] `rg -n "google_fonts|permission_handler|cupertino_icons|package:flutter_markdown/" lib/` returns **0 matches**.
+- [x] `assets/fonts/JetBrainsMono-Regular.ttf` and `JetBrainsMono-Bold.ttf` exist and are bundled in `flutter build apk --debug` (`assets/flutter_assets/assets/fonts/JetBrainsMono-Regular.ttf` & `JetBrainsMono-Bold.ttf`).
+- [x] `flutter analyze` has 0 `depend_on_referenced_packages` issues.
 
 ---
 
 ### Phase 4 — File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul
 *Goal: Make opening, reading, and saving `.md` copies work reliably on Android 10, 11, 12, 13, 14, 15, and 16.*
 
-- [ ] **4.1 Remove `Permission.storage` deadlock in `HomeScreen._openFilePicker()` (`lib/screens/home_screen.dart:83-133`)**
+- [x] **4.1 Remove `Permission.storage` deadlock in `HomeScreen._openFilePicker()` (`lib/screens/home_screen.dart`)** *(completed in Phase 3 when removing `permission_handler`)*
   - **Root cause:** Android 13+ permanently denies `Permission.storage`, locking out all file access.
-  - **Fix:** Remove `Permission.storage` checks completely; invoke `FilePicker.platform` directly via SAF. Remove `_permissionDenied` and `_buildPermissionBanner()`.
+  - **Fix applied:** Removed `Permission.storage` checks, `_permissionDenied`, and `_buildPermissionBanner()`, invoking `FilePicker.pickFile` directly via SAF.
 - [ ] **4.2 Fix `.md` file selection on Android (`lib/screens/home_screen.dart:115-118`)**
   - **Root cause:** `FileType.custom` with `allowedExtensions: ['md']` fails on Android devices lacking a registered MIME type for `.md`, hiding Markdown files in the picker.
   - **Fix:** Use `FileType.any`, check the chosen file's extension case-insensitively (`.md`, `.markdown`), and show a clear SnackBar if a non-Markdown file is selected.

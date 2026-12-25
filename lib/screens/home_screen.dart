@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:md_editor/core/constants.dart';
 import 'package:md_editor/core/theme_manager.dart';
@@ -19,7 +18,6 @@ class _HomeScreenState extends State<HomeScreen> {
   static const String _recentFilesKey = 'recent_files';
   List<RecentFile> _recentFiles = [];
   bool _isLoading = true;
-  bool _permissionDenied = false;
 
   @override
   void initState() {
@@ -81,46 +79,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openFilePicker() async {
-    final status = await Permission.storage.status;
-    if (status.isPermanentlyDenied) {
-      setState(() {
-        _permissionDenied = true;
-      });
-      return;
-    }
-
-    if (!status.isGranted) {
-      final result = await Permission.storage.request();
-      if (result.isPermanentlyDenied) {
-        setState(() {
-          _permissionDenied = true;
-        });
-        return;
-      }
-      if (!result.isGranted) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Storage permission is required to access local files.')),
-          );
-        }
-        return;
-      }
-    }
-
-    setState(() {
-      _permissionDenied = false;
-    });
-
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final pickedFile = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['md'],
       );
 
-      if (result != null && result.files.single.path != null) {
-        final filePath = result.files.single.path!;
-        final fileName = result.files.single.name;
-        
+      if (pickedFile != null && pickedFile.path != null) {
+        final filePath = pickedFile.path!;
+        final fileName = pickedFile.name;
+
         _navigateToReader(filePath, fileName);
       }
     } catch (e) {
@@ -225,72 +193,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$year-$month-$day $hour:$minute';
   }
 
-  Widget _buildPermissionBanner() {
-    if (!_permissionDenied) return const SizedBox.shrink();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        borderRadius: BorderRadius.circular(AppStyles.borderRadiusCard),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.warning_amber_rounded,
-                color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Storage Access Required',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'To open and read local Markdown files, this app requires storage access permissions. Please enable it in the app settings.',
-            style: TextStyle(
-              fontSize: 14,
-              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-            ),
-          ),
-          const SizedBox(height: 12),
-          ElevatedButton(
-            onPressed: () async {
-              await openAppSettings();
-              final status = await Permission.storage.status;
-              if (status.isGranted) {
-                setState(() {
-                  _permissionDenied = false;
-                });
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppStyles.borderRadiusButton),
-              ),
-            ),
-            child: const Text('Grant Permission'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildRecentFileItem(RecentFile file) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Card(
@@ -381,34 +283,27 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                _buildPermissionBanner(),
-                Expanded(
-                  child: _recentFiles.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24.0),
-                            child: Text(
-                              'No files opened yet. Tap + to open a Markdown file.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                              ),
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(top: 8, bottom: 80),
-                          itemCount: _recentFiles.length,
-                          itemBuilder: (context, index) {
-                            return _buildRecentFileItem(_recentFiles[index]);
-                          },
-                        ),
+          : _recentFiles.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Text(
+                      'No files opened yet. Tap + to open a Markdown file.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                      ),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.only(top: 8, bottom: 80),
+                  itemCount: _recentFiles.length,
+                  itemBuilder: (context, index) {
+                    return _buildRecentFileItem(_recentFiles[index]);
+                  },
                 ),
-              ],
-            ),
       floatingActionButton: FloatingActionButton(
         onPressed: _openFilePicker,
         backgroundColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,

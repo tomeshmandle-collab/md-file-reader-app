@@ -29,5 +29,5 @@ class AppStyles {
   static const double borderRadiusButton = 8.0;
 
   // Monospace Fonts
-  static const String monospaceFontFamily = 'JetBrains Mono';
+  static const String monospaceFontFamily = 'JetBrainsMono';
 }

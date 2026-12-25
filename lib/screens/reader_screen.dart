@@ -1,13 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:md_editor/core/constants.dart';
 import 'package:md_editor/core/theme_manager.dart';
 
@@ -147,36 +145,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   Future<void> _saveAsCopy() async {
     final textToSave = _editController.text;
-    bool permissionGranted = false;
-    
-    if (Platform.isAndroid) {
-      final status = await Permission.storage.status;
-      if (status.isGranted) {
-        permissionGranted = true;
-      } else {
-        final result = await Permission.storage.request();
-        if (result.isGranted) {
-          permissionGranted = true;
-        }
-      }
-    } else {
-      permissionGranted = true;
-    }
-
-    if (Platform.isAndroid && !permissionGranted) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Storage permission is required to save files.'),
-            action: SnackBarAction(
-              label: 'Settings',
-              onPressed: () => openAppSettings(),
-            ),
-          ),
-        );
-      }
-      return;
-    }
 
     try {
       String parentDir = '';
@@ -207,10 +175,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Failed to save file: $fallbackError'),
-              action: SnackBarAction(
-                label: 'Settings',
-                onPressed: () => openAppSettings(),
-              ),
             ),
           );
         }
@@ -361,11 +325,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
         expands: true,
         keyboardType: TextInputType.multiline,
         textAlignVertical: TextAlignVertical.top,
-        style: GoogleFonts.getFont(
-          'JetBrains Mono',
+        style: TextStyle(
+          fontFamily: AppStyles.monospaceFontFamily,
+          fontFamilyFallback: const ['monospace'],
           fontSize: 14,
           color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-          textStyle: const TextStyle(fontFamily: 'monospace'),
         ),
         decoration: const InputDecoration(
           border: InputBorder.none,
@@ -523,10 +487,10 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
             language: language.isNotEmpty ? language : 'plaintext',
             theme: isDark ? atomOneDarkTheme : atomOneLightTheme,
             padding: const EdgeInsets.all(12),
-            textStyle: GoogleFonts.getFont(
-              'JetBrains Mono',
+            textStyle: const TextStyle(
+              fontFamily: AppStyles.monospaceFontFamily,
+              fontFamilyFallback: ['monospace'],
               fontSize: 13,
-              textStyle: const TextStyle(fontFamily: 'monospace'),
             ),
           ),
         ),
@@ -550,11 +514,11 @@ class InlineCodeBuilder extends MarkdownElementBuilder {
       ),
       child: Text(
         element.textContent,
-        style: GoogleFonts.getFont(
-          'JetBrains Mono',
+        style: TextStyle(
+          fontFamily: AppStyles.monospaceFontFamily,
+          fontFamilyFallback: const ['monospace'],
           fontSize: 13,
           color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-          textStyle: const TextStyle(fontFamily: 'monospace'),
         ),
       ),
     );
