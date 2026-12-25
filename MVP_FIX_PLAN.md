@@ -19,6 +19,7 @@
 | **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[x] Done` |
 | **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[x] Done` |
 | **Phase 7** | End-to-End Verification, APK Build & Device Smoke Test | `[~] Verified Locally & CI (Pending Device Smoke Test)` |
+| **Phase 8** | System 'Open With' & Share Integration for .md Files | `[~] Implemented & Verified Locally (Pending Device Smoke Test)` |
 
 ### Baseline Tooling & Check Results
 - **Cloud VM Environment (verified):**
@@ -249,3 +250,44 @@ Every item below must be removed or replaced during the listed phase:
   5. Tapping `Save Edits as Copy` saves `<name>_copy.md` in user-accessible storage and shows confirmation snackbar.
   6. Recent files list persists across app restarts and long-press removes an entry cleanly.
   7. Theme toggle persists across app restarts.
+
+---
+
+### Phase 8 — System 'Open With' & Share Integration for `.md` Files
+*Goal: Allow Android users to open `.md`/`.markdown` files directly via system "Open with" and Share sheets (including file managers and WhatsApp) on both cold and warm starts, without breaking existing in-app file picking or read-only URIs.*
+
+#### 1. Implementation Tasks
+- [x] **8.1 Add `ACTION_VIEW` & `ACTION_SEND` intent filters and `singleTask` launch mode (`android/app/src/main/AndroidManifest.xml`)**
+  - Keep `android:exported="true"` and existing `MAIN` / `LAUNCHER` `<intent-filter>` intact on `.MainActivity`.
+  - Update `android:launchMode` from `"singleTop"` to `"singleTask"` so tapping another `.md` file from an external app routes to the existing task's `onNewIntent()` instead of spawning duplicate `MainActivity` instances across tasks. *(Note: `singleTask` is safer than `singleTop` for external `ACTION_VIEW` / `ACTION_SEND` entry points, while `singleTop` only deduplicates within the same task stack.)*
+  - Add `ACTION_VIEW` `<intent-filter>`(s) with `CATEGORY_DEFAULT` and `CATEGORY_BROWSABLE` for `content` and `file` schemes:
+    - MIME types: `text/markdown`, `text/x-markdown`, `text/plain`.
+    - Fallback `application/octet-stream` `<intent-filter>` with `android:host="*"` and `android:pathPattern` matching `.*\\.md`, `.*\\.markdown`, and multi-dot filenames (`.*\\..*\\.md`, `.*\\..*\\.markdown`).
+  - Add `ACTION_SEND` `<intent-filter>` with `CATEGORY_DEFAULT` for `text/markdown`, `text/x-markdown`, and `text/plain` (supporting both `EXTRA_STREAM` file URIs and shared `EXTRA_TEXT` Markdown snippets).
+- [x] **8.2 Implement native incoming intent handler & MethodChannel/EventChannel bridge (`android/app/src/main/kotlin/com/tomeshmandle/md_editor/MainActivity.kt`)**
+  - Override `configureFlutterEngine(flutterEngine)` to register a dedicated platform channel (`com.tomeshmandle.md_editor/incoming_intent`) supporting `getInitialIntent` (cold start) and `onNewIntent` push events (warm start).
+  - Capture `intent` in `onCreate()` (cold start) and `onNewIntent(intent)` (warm start, calling `setIntent(intent)`).
+  - For `ACTION_VIEW` (`intent.data`) and `ACTION_SEND` (`Intent.EXTRA_STREAM` / `Intent.EXTRA_TEXT`):
+    - Read `content://` and `file://` URIs via `contentResolver.openInputStream(uri)` (inline up to `512 KB`, temp cache spill up to `20 MB` to avoid `TransactionTooLargeException`) — **never** `File(uri.path)` directly.
+    - Query `OpenableColumns.DISPLAY_NAME` (falling back to `uri.lastPathSegment` or `'shared.md'`) to preserve the display filename.
+    - Decode bytes safely on the Dart side via `decodeMarkdownBytes(...)` (`utf8.decode(..., allowMalformed: true)`).
+    - Guard against oversized payloads, `SecurityException`, and stream errors by returning a structured error payload to Flutter instead of crashing.
+- [x] **8.3 Integrate incoming intents into Flutter navigation & editor state (`lib/main.dart`, `lib/core/incoming_intent_service.dart`, `lib/screens/reader_screen.dart`)**
+  - Add `GlobalKey<NavigatorState>` and `GlobalKey<ScaffoldMessengerState>` to `MaterialApp` in `lib/main.dart` and initialize `IncomingIntentService` (`lib/core/incoming_intent_service.dart`) in post-frame callback.
+  - On cold start (`getInitialIntent`) and warm start (`onNewIntent`):
+    - Resolve bytes (cleaning up any temporary spill file) and open `ReaderScreen(fileName: resolvedName, initialBytes: bytes)` (with `filePath: null` for read-only `content://` URIs).
+    - **Read-only URI safety:** Because `filePath` is `null` for `content://` URIs (e.g. WhatsApp attachments or `ACTION_SEND` text), `ReaderScreen._saveAsCopy()` routes via SAF `FilePicker.saveFile(...)` (or Downloads/Documents fallback) without attempting a direct write to the read-only source URI.
+    - **Opening a second file while one is already open:** Pop back to root (`navigator.popUntil((route) => route.isFirst)`) before pushing the new `ReaderScreen` so the back stack stays clean (`HomeScreen` -> latest `ReaderScreen`) and stale file/editor state is discarded.
+
+#### 2. Verification & Test Checks
+- [x] **8.4 Build & merged manifest check**
+  - Verified `flutter analyze` (`No issues found!`) and `flutter test` (`34/34` passing, including [test/incoming_intent_test.dart](file:///home/antigravity/tomeshmandle-collab/md-file-reader-app/test/incoming_intent_test.dart) covering payload parsing, temp cache cleanup, cold start, warm start + file replacement, read-only Save-as-Copy UI, error snackbars, and malformed UTF-8).
+  - Verified `flutter build apk --debug` and `flutter build apk --release` cleanly; confirmed via merged `AndroidManifest.xml`, `aapt2 dump xmltree`, `aapt2 dump permissions`, and `dexdump`: `android:exported="true"`, `android:launchMode="singleTask"` (`2`), `MAIN`/`LAUNCHER`, `ACTION_VIEW` + `ACTION_SEND` (`pathPattern` compiled cleanly to `.*\.md`, etc.), zero forbidden permissions, and `MainActivity` channel preserved in release DEX.
+- [ ] **8.5 Local file manager test (Files by Google / Material Files)**
+  - Tap a `.md` (and multi-dot `.v1.md`) file in Files by Google / Material Files, confirm **Offline MD Editor** appears in Android's **Open with** sheet, and verify the Markdown content renders cleanly.
+- [ ] **8.6 WhatsApp / opaque URI test**
+  - Open a `.md` file sent in WhatsApp (where the `content://` URI may lack a `.md` extension or use `application/octet-stream`) and verify the app opens and decodes it via `contentResolver.openInputStream(uri)`, and that **Save Edits as Copy** works without crashing on the read-only URI.
+  - **Explicit fallback step:** *Only if* WhatsApp still does not list **Offline MD Editor** in **Open with**, temporarily add an `ACTION_VIEW` `*/*` `mimeType` test `<intent-filter>` (with `content` scheme) to verify whether WhatsApp's MIME/URI dispatch requires it, then scope it as tightly as possible before release.
+- [ ] **8.7 Cold vs. warm start & second-file test**
+  - **Cold start:** Force-stop/kill the app, open a `.md` file from a file manager or WhatsApp, and confirm it launches directly into `ReaderScreen` with the file loaded.
+  - **Warm start + second file:** Leave the app open (on `HomeScreen` or already viewing file A in `ReaderScreen`), open file B from an external app, and verify `ReaderScreen` updates to file B cleanly and back navigation returns to `HomeScreen`.
