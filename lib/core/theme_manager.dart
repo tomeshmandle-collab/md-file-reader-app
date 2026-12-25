@@ -6,29 +6,25 @@ class ThemeManager extends ChangeNotifier {
   
   factory ThemeManager() => _instance;
 
-  ThemeManager._internal() {
-    _loadThemePreference();
-  }
+  ThemeManager._internal();
 
   static const String _themeKey = 'theme_mode';
   ThemeMode _themeMode = ThemeMode.system;
 
   ThemeMode get themeMode => _themeMode;
 
-  void _loadThemePreference() async {
+  Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final modeString = prefs.getString(_themeKey);
-      if (modeString != null) {
-        if (modeString == 'dark') {
-          _themeMode = ThemeMode.dark;
-        } else if (modeString == 'light') {
-          _themeMode = ThemeMode.light;
-        } else {
-          _themeMode = ThemeMode.system;
-        }
-        notifyListeners();
+      if (modeString == 'dark') {
+        _themeMode = ThemeMode.dark;
+      } else if (modeString == 'light') {
+        _themeMode = ThemeMode.light;
+      } else {
+        _themeMode = ThemeMode.system;
       }
+      notifyListeners();
     } catch (e) {
       // Gracefully handle any issues (e.g. shared preferences not initialized yet)
     }

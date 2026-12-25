@@ -1,4 +1,4 @@
-package com.example.md_editor
+package com.tomeshmandle.md_editor
 
 import io.flutter.embedding.android.FlutterActivity
 

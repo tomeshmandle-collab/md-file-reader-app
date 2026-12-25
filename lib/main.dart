@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:md_editor/core/theme_manager.dart';
 import 'package:md_editor/screens/home_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await ThemeManager().init();
   runApp(const MyApp());
 }
 

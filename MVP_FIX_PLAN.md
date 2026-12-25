@@ -13,7 +13,7 @@
 | Phase | Scope | Status |
 |---|---|---|
 | **Phase 1** | Build, Gradle, Kotlin & Android Launch Fixes | `[x] Done` |
-| **Phase 2** | App Identity, Manifest, Permissions & Startup Lifecycle | `[ ] Not Started` |
+| **Phase 2** | App Identity, Manifest, Permissions & Startup Lifecycle | `[x] Done` |
 | **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[ ] Not Started` |
 | **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[ ] Not Started` |
 | **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[ ] Not Started` |
@@ -115,22 +115,21 @@ Every item below must be removed or replaced during the listed phase:
 ### Phase 2 — App Identity, Manifest, Permissions & Startup Lifecycle
 *Goal: Clean app metadata, safe Android permissions, and race-free app initialization.*
 
-- [ ] **2.1 Fix `ThemeManager` async startup race (`lib/core/theme_manager.dart` & `lib/main.dart`)**
-  - **Root cause:** `ThemeManager._internal()` triggers unawaited `_loadThemePreference()` during widget tree creation (`main.dart:16`). Theme can flash or behave inconsistently on cold start.
-  - **Fix:** Convert to an explicit `Future<void> init()` method and call `await ThemeManager().init();` in `main()` right after `WidgetsFlutterBinding.ensureInitialized()` and before `runApp()`.
-- [ ] **2.2 Fix `AndroidManifest.xml` label & permissions (`android/app/src/main/AndroidManifest.xml`)**
-  - Change `android:label="md_editor"` (line 7) to `"Offline MD Editor"` (or `"MD Editor"`).
-  - Remove `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>` (line 4).
-  - Remove `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE` if using SAF exclusively (or scope with `android:maxSdkVersion="32"` if needed for legacy Android <= 12 path fallback).
-- [ ] **2.3 Replace placeholder `applicationId` & `namespace` (`android/app/build.gradle.kts`, `MainActivity.kt`)**
-  - Change `com.example.md_editor` (`build.gradle.kts:8,19` and `MainActivity.kt:1` folder/package) to a unique reverse-domain package ID (e.g., `com.tomeshmandle.md_editor`).
-- [ ] **2.4 (Optional / Recommended) Add "Open With" `.md` Intent Filter in `AndroidManifest.xml`**
-  - Allow users to tap a `.md` file in any Android file manager and open it directly in the app (if desired alongside the in-app picker).
+- [x] **2.1 Fix `ThemeManager` async startup race (`lib/core/theme_manager.dart` & `lib/main.dart`)**
+  - **Root cause:** `ThemeManager._internal()` triggered unawaited `_loadThemePreference()` during widget tree creation (`main.dart:16`). Theme could flash or behave inconsistently on cold start.
+  - **Fix applied:** Converted to explicit `Future<void> init()` on `ThemeManager` and awaited `await ThemeManager().init();` in `Future<void> main()` before `runApp()`.
+- [x] **2.2 Fix `AndroidManifest.xml` label & permissions (`android/app/src/main/AndroidManifest.xml`)**
+  - Changed `android:label="md_editor"` to `"Offline MD Editor"`.
+  - Removed `MANAGE_EXTERNAL_STORAGE`, `READ_EXTERNAL_STORAGE`, and `WRITE_EXTERNAL_STORAGE` (SAF is used exclusively via `file_picker`).
+- [x] **2.3 Replace placeholder `applicationId` & `namespace` (`android/app/build.gradle.kts`, `MainActivity.kt`)**
+  - Changed `com.example.md_editor` to `com.tomeshmandle.md_editor` in `android/app/build.gradle.kts` (`namespace` and `applicationId`) and moved `MainActivity.kt` to `kotlin/com/tomeshmandle/md_editor/MainActivity.kt`.
+- [-] **2.4 (Optional / Recommended) Add "Open With" `.md` Intent Filter in `AndroidManifest.xml`**
+  - Intentionally skipped for MVP: declaring `ACTION_VIEW` without `MainActivity` / Dart intent-URI forwarding would launch `HomeScreen` without opening the tapped file (not in PRD).
 
 **Phase 2 Verification Gate:**
-- [ ] `flutter analyze` has no new errors in `main.dart` or `theme_manager.dart`.
-- [ ] Unit test: `ThemeManager.init()` loads saved `'dark'` / `'light'` / `'system'` preference before first `build()` without throwing.
-- [ ] `flutter build apk --debug` succeeds; inspect merged manifest (`build/app/intermediates/merged_manifests/debug/AndroidManifest.xml` or `apkanalyzer`) to confirm `MANAGE_EXTERNAL_STORAGE` is absent, `android:label` is updated, and new `applicationId` + `MainActivity` package match.
+- [x] `flutter analyze` has no new errors in `main.dart` or `theme_manager.dart` (0 errors, 0 warnings).
+- [x] Unit test (`test/theme_manager_test.dart`): `ThemeManager.init()` loads saved `'dark'` / `'light'` / `'system'` preference before first `build()` without throwing (4/4 tests passed).
+- [x] `flutter build apk --debug` succeeds; merged manifest (`build/app/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml`) confirms `MANAGE_EXTERNAL_STORAGE`/`READ_EXTERNAL_STORAGE`/`WRITE_EXTERNAL_STORAGE` are absent, `android:label="Offline MD Editor"`, `package="com.tomeshmandle.md_editor"`, and `classes*.dex` contains `Lcom/tomeshmandle/md_editor/MainActivity;`.
 
 ---
 
