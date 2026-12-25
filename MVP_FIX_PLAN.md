@@ -12,7 +12,7 @@
 ### Progress Overview
 | Phase | Scope | Status |
 |---|---|---|
-| **Phase 1** | Build, Gradle, Kotlin & Android Launch Fixes | `[ ] Not Started` |
+| **Phase 1** | Build, Gradle, Kotlin & Android Launch Fixes | `[x] Done` |
 | **Phase 2** | App Identity, Manifest, Permissions & Startup Lifecycle | `[ ] Not Started` |
 | **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[ ] Not Started` |
 | **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[ ] Not Started` |
@@ -40,8 +40,8 @@
 | Item | Current State | Required Action | When |
 |---|---|---|---|
 | Flutter SDK (`3.50.0`), Dart (`3.14.0`), Android SDK (`34`–`36`), `adb` | Installed on VM | Keep; no manual install needed | Already ready |
-| Gradle Wrapper (`android/gradle/wrapper/gradle-wrapper.properties`) | `gradle-8.4-all.zip` | Upgrade to `gradle-8.10.2-all.zip` (or `8.11.1`) so Gradle supports **both** VM OpenJDK 21 and CI Java 17 (Gradle 8.4 only supports up to Java 20) | **Phase 1** |
-| Android Gradle Plugin & Kotlin (`android/settings.gradle.kts`) | AGP `8.3.2`, Kotlin `1.9.24` | Upgrade to compatible versions (e.g., AGP `8.7.3`, Kotlin `2.0.21`) matching Gradle 8.10+ and Flutter 3.50 | **Phase 1** |
+| Gradle Wrapper (`android/gradle/wrapper/gradle-wrapper.properties`) | `gradle-9.5.0-all.zip` (updated from `8.4`) | Supports **both** VM OpenJDK 21 and CI Java 17+, and meets Flutter 3.50 minimum (`>= 9.3.1`) | **Phase 1 (Done)** |
+| Android Gradle Plugin & Kotlin (`android/settings.gradle.kts`) | AGP `9.3.1`, Kotlin `2.4.20` (updated from `8.3.2` / `1.9.24`) | Matches Gradle `9.5.0` and Flutter 3.50 minimums (`AGP >= 9.1.1`, `KGP >= 2.4.10`) | **Phase 1 (Done)** |
 | JetBrains Mono `.ttf` font files | Missing (`google_fonts` used online) | Download/vendor `JetBrainsMono-Regular.ttf` & `JetBrainsMono-Bold.ttf` (plus `OFL.txt` license) into `assets/fonts/` | **Phase 3** |
 | GitHub Actions Flutter version (`.github/workflows/build-apk.yml`) | Pinned to `3.24.5` | Align to `3.50.0` (or latest stable) and Java `17` or `21` consistently with Gradle/AGP | **Phase 6** |
 | Release Keystore (`android/key.properties` + `.jks`) | Debug signing used for release | Optional for personal sideloading; required before Play Store / public distribution (store via GitHub Secrets, never commit) | **Phase 6/7 (optional)** |
@@ -90,24 +90,25 @@ Every item below must be removed or replaced during the listed phase:
 ### Phase 1 — Build, Gradle, Kotlin & Android Launch Fixes
 *Goal: Eliminate every Android build/startup crash vector so the APK installs and launches cleanly on Android 10–16.*
 
-- [ ] **1.1 Re-enable Kotlin Android plugin in `android/app/build.gradle.kts`**
+- [x] **1.1 Re-enable Kotlin Android plugin in `android/app/build.gradle.kts`**
   - **Root cause:** `MainActivity.kt` is Kotlin, `android.builtInKotlin=false` is set in `android/gradle.properties:6`, and commit `8df25ab` removed Kotlin config without applying `id("org.jetbrains.kotlin.android")` in `android/app/build.gradle.kts:1-5`. This risks `ClassNotFoundException: MainActivity` on app launch.
-  - **Fix:** Apply `id("org.jetbrains.kotlin.android")` in `android/app/build.gradle.kts` `plugins {}` block and set `kotlinOptions { jvmTarget = "17" }` (or configure `builtInKotlin` consistently with AGP).
-- [ ] **1.2 Align Gradle Wrapper, AGP, Kotlin & Java versions**
-  - **Root cause:** `android/gradle/wrapper/gradle-wrapper.properties:5` uses `gradle-8.4-all.zip`, which fails under OpenJDK 21 (installed on VM) and lags Flutter 3.50 requirements.
-  - **Fix:** Update Gradle wrapper to `8.10.2` (supports both Java 17 and Java 21), update `com.android.application` in `android/settings.gradle.kts:22` (e.g. `8.7.3`) and `org.jetbrains.kotlin.android` (`2.0.21`).
-- [ ] **1.3 Lower Gradle JVM heap in `android/gradle.properties`**
+  - **Fix applied:** Applied `id("org.jetbrains.kotlin.android")` in `android/app/build.gradle.kts` `plugins {}` block and configured `kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }`.
+- [x] **1.2 Align Gradle Wrapper, AGP, Kotlin & Java versions**
+  - **Root cause:** `android/gradle/wrapper/gradle-wrapper.properties:5` uses `gradle-8.4-all.zip`, which fails under OpenJDK 21 (installed on VM) and lags Flutter 3.50 requirements (minimum Gradle `9.3.1`, AGP `9.1.1`, Kotlin `2.4.10`).
+  - **Fix applied:** Updated Gradle wrapper to `9.5.0` (supports both Java 17 and Java 21), updated `com.android.application` in `android/settings.gradle.kts` to `9.3.1` and `org.jetbrains.kotlin.android` to `2.4.20`, added subproject `compileSdk >= 36` alignment in `android/build.gradle.kts` for `file_picker` 8.3.7 compatibility with `flutter_plugin_android_lifecycle`, and restored `+x` executable mode on `android/gradlew`.
+- [x] **1.3 Lower Gradle JVM heap in `android/gradle.properties`**
   - **Root cause:** `org.gradle.jvmargs=-Xmx8G -XX:MaxMetaspaceSize=4G` (`android/gradle.properties:1`) can cause container OOM kills on CI or smaller machines.
-  - **Fix:** Set `-Xmx3G -XX:MaxMetaspaceSize=1G` (or `-Xmx4G`).
-- [ ] **1.4 Configure `minSdk` explicitly**
-  - **Root cause:** `android/app/build.gradle.kts:22` uses `flutter.minSdkVersion`; PRD requires Android 10+ (API 29+) or standard Flutter minimum (API 21/23+). Verify `minSdk >= 21` (or `24`/`29` per target) and `targetSdk` >= 34/35.
-- [ ] **1.5 Delete `android/app/build.gradle.bak`**
-  - Remove leftover Groovy build backup file.
+  - **Fix applied:** Set `-Xmx3G -XX:MaxMetaspaceSize=1G`.
+- [x] **1.4 Configure `minSdk` explicitly**
+  - **Root cause:** `android/app/build.gradle.kts:22` used `flutter.minSdkVersion`; PRD requires Android 10+ (API 29+) or standard Flutter minimum (API 21/23+). Flutter 3.50 warns below API 24.
+  - **Fix applied:** Set `minSdk = 24` explicitly in `android/app/build.gradle.kts` (`targetSdk = flutter.targetSdkVersion` resolves to `36 >= 34/35`).
+- [x] **1.5 Delete `android/app/build.gradle.bak`**
+  - Removed leftover Groovy build backup file.
 
 **Phase 1 Verification Gate:**
-- [ ] `test ! -f android/app/build.gradle.bak` (backup file deleted).
-- [ ] `cd android && ./gradlew tasks` succeeds with exit code 0 under VM OpenJDK 21.
-- [ ] `flutter build apk --debug` succeeds cleanly and compiles `MainActivity.kt` into the APK (`classes*.dex`).
+- [x] `test ! -f android/app/build.gradle.bak` (backup file deleted).
+- [x] `cd android && ./gradlew tasks` succeeds with exit code 0 under VM OpenJDK 21.
+- [x] `flutter build apk --debug` succeeds cleanly and compiles `MainActivity.kt` into the APK (`classes*.dex` verified via `dexdump`: `Lcom/example/md_editor/MainActivity;`).
 
 ---
 
