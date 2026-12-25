@@ -15,7 +15,7 @@
 | **Phase 1** | Build, Gradle, Kotlin & Android Launch Fixes | `[x] Done` |
 | **Phase 2** | App Identity, Manifest, Permissions & Startup Lifecycle | `[x] Done` |
 | **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[x] Done` |
-| **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[ ] Not Started` |
+| **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[x] Done` |
 | **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[ ] Not Started` |
 | **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[ ] Not Started` |
 | **Phase 7** | End-to-End Verification, APK Build & Device Smoke Test | `[ ] Not Started` |
@@ -161,32 +161,25 @@ Every item below must be removed or replaced during the listed phase:
 - [x] **4.1 Remove `Permission.storage` deadlock in `HomeScreen._openFilePicker()` (`lib/screens/home_screen.dart`)** *(completed in Phase 3 when removing `permission_handler`)*
   - **Root cause:** Android 13+ permanently denies `Permission.storage`, locking out all file access.
   - **Fix applied:** Removed `Permission.storage` checks, `_permissionDenied`, and `_buildPermissionBanner()`, invoking `FilePicker.pickFile` directly via SAF.
-- [ ] **4.2 Fix `.md` file selection on Android (`lib/screens/home_screen.dart:115-118`)**
+- [x] **4.2 Fix `.md` file selection on Android (`lib/screens/home_screen.dart`)**
   - **Root cause:** `FileType.custom` with `allowedExtensions: ['md']` fails on Android devices lacking a registered MIME type for `.md`, hiding Markdown files in the picker.
-  - **Fix:** Use `FileType.any`, check the chosen file's extension case-insensitively (`.md`, `.markdown`), and show a clear SnackBar if a non-Markdown file is selected.
-- [ ] **4.3 Safe UTF-8 file reading & empty/large file handling (`lib/screens/reader_screen.dart:57-87`)**
+  - **Fix applied:** Switched `FilePicker.pickFile` to `FileType.any`, validated extensions case-insensitively (`.md`, `.markdown`) via `isMarkdownFileName()` in `lib/core/markdown_file_utils.dart`, and added a clear SnackBar when a non-Markdown file is selected (plus `initialBytes` fallback if `path` is unavailable).
+- [x] **4.3 Safe UTF-8 file reading & empty/large file handling (`lib/screens/reader_screen.dart`)**
   - **Root cause:** `file.readAsString()` throws `FormatException` on non-UTF-8 / Windows-1252 / malformed files. Also support reading from `bytes` returned by `file_picker` if `path` is unavailable.
-  - **Fix:** Read bytes (`readAsBytes()`) and decode with `utf8.decode(bytes, allowMalformed: true)`.
-- [ ] **4.4 Overhaul `_saveAsCopy()` (`lib/screens/reader_screen.dart:148-219`)**
-  - **Root causes:**
-    1. Blocked by `Permission.storage` check (returned early before `_saveToFallbackDirectory()` could even run).
-    2. `file_picker` often returns a private app cache path (`.../cache/file_picker/...`), so saving to `parentDir` writes the copy into hidden app cache instead of user-accessible storage.
-    3. Manual `/` vs `\` parsing instead of `package:path` (`p.dirname`, `p.basenameWithoutExtension`, `p.extension`, `p.join`).
-    4. Unbounded `while (true)` loop in `_getUniqueCopyPath()`.
-    5. No double-tap guard (`_isSaving`), allowing duplicate files on rapid taps.
-  - **Fix:**
-    - Compute suggested copy name cleanly using `package:path`: `<name>_copy.md` (with bounded auto-increment if saving to a real directory).
-    - Primary save path: If the original file is in a real writable non-cache directory (not `/cache/`), try saving there with auto-increment (`_copy.md`, `_copy_1.md`, ...). Otherwise (or on `FileSystemException` / Scoped Storage restriction), invoke `FilePicker.platform.saveFile(dialogTitle: 'Save Markdown Copy', fileName: suggestedName, bytes: utf8.encode(textToSave))` so the user picks where to save via Android's native SAF Save dialog, with a fallback to app documents/downloads directory and clear feedback showing where it was saved.
-    - Add `_isSaving` state + disable button while saving to prevent duplicate taps.
-    - Ensure `Permission.storage` is completely gone from `_saveAsCopy()`.
+  - **Fix applied:** Updated `ReaderScreen` to read `readAsBytes()` (or `initialBytes`) and decode via `decodeMarkdownBytes()` (`utf8.decode(bytes, allowMalformed: true)`).
+- [x] **4.4 Overhaul `_saveAsCopy()` (`lib/screens/reader_screen.dart`)**
+  - **Fix applied:**
+    - Extracted `buildCopyFileName`, `findUniqueCopyPath` (bounded `maxAttempts = 1000`), and `isAppCachePath` into `lib/core/markdown_file_utils.dart` using `package:path`.
+    - Primary save writes directly with auto-increment (`_copy.md`, `_copy_1.md`, ...) only when the original file is in a non-cache directory; otherwise (or on direct-write failure), invokes `FilePicker.saveFile(...)` for Android's native SAF Save dialog, with fallback to Downloads/Documents directory and clear SnackBar feedback.
+    - Added `_isSaving` double-tap guard and disabled the Save button while saving.
 
 **Phase 4 Verification Gate:**
-- [ ] `rg -n "Permission\.storage|_permissionDenied|_buildPermissionBanner" lib/` returns **0 matches**.
-- [ ] Unit tests pass for:
+- [x] `rg -n "Permission\.storage|_permissionDenied|_buildPermissionBanner" lib/` returns **0 matches**.
+- [x] Unit tests (`test/markdown_file_utils_test.dart`) pass for:
   - Extension validation (`.md`, `.MD`, `.markdown` accepted; `.txt`, `.pdf`, no-extension rejected).
   - Copy naming helper (`notes.md` -> `notes_copy.md` -> `notes_copy_1.md`, bounded loop cap).
   - UTF-8 decoding with malformed byte sequences (`utf8.decode(..., allowMalformed: true)` does not throw).
-- [ ] `flutter analyze` passes with no new errors/warnings in `home_screen.dart` or `reader_screen.dart`.
+- [x] `flutter analyze` passes with no new errors/warnings in `home_screen.dart` or `reader_screen.dart`.
 
 ---
 

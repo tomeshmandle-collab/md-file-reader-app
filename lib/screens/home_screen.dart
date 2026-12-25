@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:md_editor/core/constants.dart';
+import 'package:md_editor/core/markdown_file_utils.dart';
 import 'package:md_editor/core/theme_manager.dart';
 import 'package:md_editor/models/recent_file.dart';
 import 'package:md_editor/screens/reader_screen.dart';
@@ -32,7 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final jsonList = prefs.getStringList(_recentFilesKey);
-      if (jsonList != null) {
+      if (jsonList != null && mounted) {
         setState(() {
           _recentFiles = jsonList.map((item) => RecentFile.fromJson(item)).toList();
           _recentFiles.sort((a, b) => b.lastOpened.compareTo(a.lastOpened));
@@ -41,9 +42,11 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (e) {
       debugPrint("Error loading recent files: $e");
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -81,15 +84,40 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openFilePicker() async {
     try {
       final pickedFile = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['md'],
+        type: FileType.any,
       );
 
-      if (pickedFile != null && pickedFile.path != null) {
-        final filePath = pickedFile.path!;
-        final fileName = pickedFile.name;
+      if (pickedFile == null) return;
 
-        _navigateToReader(filePath, fileName);
+      if (!isMarkdownFileName(pickedFile.name)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please select a Markdown (.md or .markdown) file.'),
+            ),
+          );
+        }
+        return;
+      }
+
+      final filePath = pickedFile.path;
+      if (filePath != null && filePath.isNotEmpty) {
+        _navigateToReader(filePath, pickedFile.name);
+        return;
+      }
+
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => ReaderScreen(
+            fileName: pickedFile.name,
+            initialBytes: bytes,
+          ),
+        ),
+      );
+      if (mounted) {
+        _loadRecentFiles();
       }
     } catch (e) {
       if (mounted) {
@@ -107,10 +135,10 @@ class _HomeScreenState extends State<HomeScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('File no longer available')),
         );
+        setState(() {
+          _recentFiles.removeWhere((item) => item.filePath == filePath);
+        });
       }
-      setState(() {
-        _recentFiles.removeWhere((item) => item.filePath == filePath);
-      });
       await _saveRecentFiles();
       return;
     }
@@ -128,7 +156,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     
-    _loadRecentFiles();
+    if (mounted) {
+      _loadRecentFiles();
+    }
   }
 
   void _showRemoveDialog(RecentFile file) {

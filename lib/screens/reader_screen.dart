@@ -1,22 +1,29 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:md_editor/core/constants.dart';
+import 'package:md_editor/core/markdown_file_utils.dart';
 import 'package:md_editor/core/theme_manager.dart';
 
 class ReaderScreen extends StatefulWidget {
-  final String filePath;
+  final String? filePath;
   final String fileName;
+  final Uint8List? initialBytes;
 
   const ReaderScreen({
     super.key,
-    required this.filePath,
+    this.filePath,
     required this.fileName,
+    this.initialBytes,
   });
 
   @override
@@ -30,6 +37,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   late FocusNode _editFocusNode;
   
   bool _isLoading = true;
+  bool _isSaving = false;
   String _originalText = '';
   bool _isPreviewMode = true;
 
@@ -57,19 +65,32 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _isLoading = true;
     });
     try {
-      final file = File(widget.filePath);
-      if (await file.exists()) {
-        final content = await file.readAsString();
+      if (widget.initialBytes != null) {
+        final content = decodeMarkdownBytes(widget.initialBytes!);
+        if (!mounted) return;
         setState(() {
           _originalText = content;
           _editController.text = content;
         });
-      } else {
-        if (mounted) {
+      } else if (widget.filePath != null && widget.filePath!.isNotEmpty) {
+        final file = File(widget.filePath!);
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+          final content = decodeMarkdownBytes(bytes);
+          if (!mounted) return;
+          setState(() {
+            _originalText = content;
+            _editController.text = content;
+          });
+        } else if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('File not found.')),
           );
         }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File not found.')),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -78,43 +99,29 @@ class _ReaderScreenState extends State<ReaderScreen> {
         );
       }
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
-  Future<String> _getUniqueCopyPath(String parentDir, String originalName) async {
-    String baseName = originalName;
-    String extension = '.md';
-    
-    if (originalName.toLowerCase().endsWith('.md')) {
-      baseName = originalName.substring(0, originalName.length - 3);
-    } else {
-      final lastDot = originalName.lastIndexOf('.');
-      if (lastDot != -1) {
-        baseName = originalName.substring(0, lastDot);
-        extension = originalName.substring(lastDot);
-      }
+  String _extractDisplayName(Uri uri, String fallbackName) {
+    if (uri.scheme == 'file') {
+      final base = p.basename(uri.toFilePath());
+      if (base.isNotEmpty) return base;
     }
-
-    final separator = widget.filePath.contains('\\') ? '\\' : '/';
-    String targetPath = '$parentDir$separator${baseName}_copy$extension';
-    if (!await File(targetPath).exists()) {
-      return targetPath;
+    if (uri.pathSegments.isNotEmpty) {
+      final raw = Uri.decodeComponent(uri.pathSegments.last);
+      final slashPart = raw.contains('/') ? raw.split('/').last : raw;
+      final colonPart = slashPart.contains(':') ? slashPart.split(':').last : slashPart;
+      if (colonPart.isNotEmpty) return colonPart;
     }
-
-    int count = 1;
-    while (true) {
-      targetPath = '$parentDir$separator${baseName}_copy_$count$extension';
-      if (!await File(targetPath).exists()) {
-        return targetPath;
-      }
-      count++;
-    }
+    return fallbackName;
   }
 
-  Future<void> _saveToFallbackDirectory(String content) async {
+  Future<void> _saveToFallbackDirectory(Uint8List bytes) async {
     Directory? directory;
     try {
       if (Platform.isAndroid) {
@@ -123,20 +130,24 @@ class _ReaderScreenState extends State<ReaderScreen> {
     } catch (e) {
       debugPrint('Error getting downloads directory: $e');
     }
-    
+
     directory ??= await getApplicationDocumentsDirectory();
 
-    final separator = widget.filePath.contains('\\') ? '\\' : '/';
-    final targetPath = await _getUniqueCopyPath(directory.path, widget.fileName);
-    final newFile = File(targetPath);
-    await newFile.writeAsString(content);
+    final targetPath = await findUniqueCopyPath(directory.path, widget.fileName);
+    if (targetPath == null) {
+      throw FileSystemException(
+        'Could not generate an available copy filename.',
+        directory.path,
+      );
+    }
 
-    final savedFileName = targetPath.substring(targetPath.lastIndexOf(separator) + 1);
-    
+    await File(targetPath).writeAsBytes(bytes, flush: true);
+
+    final savedFileName = p.basename(targetPath);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Saved to fallback: $savedFileName'),
+          content: Text('Saved to app folder: $savedFileName'),
           duration: const Duration(seconds: 4),
         ),
       );
@@ -144,32 +155,66 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Future<void> _saveAsCopy() async {
-    final textToSave = _editController.text;
+    if (_isSaving) return;
+    setState(() {
+      _isSaving = true;
+    });
 
     try {
-      String parentDir = '';
-      final separator = widget.filePath.contains('\\') ? '\\' : '/';
-      final lastSeparatorIdx = widget.filePath.lastIndexOf(separator);
-      if (lastSeparatorIdx != -1) {
-        parentDir = widget.filePath.substring(0, lastSeparatorIdx);
-      } else {
-        throw const FileSystemException('Could not determine parent directory of original file.');
+      final bytes = Uint8List.fromList(utf8.encode(_editController.text));
+      final suggestedName = buildCopyFileName(widget.fileName);
+      final originalPath = widget.filePath;
+
+      // Primary save path: write directly only when original lives in a real non-cache directory.
+      if (originalPath != null &&
+          originalPath.isNotEmpty &&
+          !isAppCachePath(originalPath)) {
+        try {
+          final parentDir = p.dirname(originalPath);
+          final targetPath = await findUniqueCopyPath(parentDir, widget.fileName);
+          if (targetPath != null) {
+            await File(targetPath).writeAsBytes(bytes, flush: true);
+            final savedFileName = p.basename(targetPath);
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Saved as $savedFileName')),
+              );
+            }
+            return;
+          }
+        } catch (e) {
+          debugPrint('Direct save failed ($e); opening SAF save dialog...');
+        }
       }
 
-      final targetPath = await _getUniqueCopyPath(parentDir, widget.fileName);
-      final newFile = File(targetPath);
-      await newFile.writeAsString(textToSave);
-      
-      final savedFileName = targetPath.substring(targetPath.lastIndexOf(separator) + 1);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Saved as $savedFileName')),
-        );
-      }
-    } catch (e) {
-      debugPrint('Primary save failed: $e. Attempting fallback...');
+      // SAF Save dialog so the user can choose a visible storage location.
       try {
-        await _saveToFallbackDirectory(textToSave);
+        final savedUri = await FilePicker.saveFile(
+          dialogTitle: 'Save Markdown Copy',
+          fileName: suggestedName,
+          mimeType: 'text/markdown',
+          bytes: bytes,
+        );
+
+        if (!mounted) return;
+        if (savedUri == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Save canceled.')),
+          );
+          return;
+        }
+
+        final displayName = _extractDisplayName(savedUri, suggestedName);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Saved as $displayName')),
+        );
+        return;
+      } catch (e) {
+        debugPrint('SAF saveFile failed ($e); attempting fallback directory...');
+      }
+
+      try {
+        await _saveToFallbackDirectory(bytes);
       } catch (fallbackError) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -178,6 +223,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           );
         }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
       }
     }
   }
@@ -359,7 +410,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           width: double.infinity,
           height: 48,
           child: ElevatedButton(
-            onPressed: _saveAsCopy,
+            onPressed: _isSaving ? null : _saveAsCopy,
             style: ElevatedButton.styleFrom(
               backgroundColor: primaryColor,
               foregroundColor: Colors.white,
@@ -368,9 +419,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ),
               elevation: 0,
             ),
-            child: const Text(
-              'Save Edits as Copy',
-              style: TextStyle(
+            child: Text(
+              _isSaving ? 'Saving...' : 'Save Edits as Copy',
+              style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 15,
               ),
