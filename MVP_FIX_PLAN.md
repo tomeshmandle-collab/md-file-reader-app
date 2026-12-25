@@ -16,7 +16,7 @@
 | **Phase 2** | App Identity, Manifest, Permissions & Startup Lifecycle | `[x] Done` |
 | **Phase 3** | Offline Font Assets & `pubspec.yaml` Dependency Cleanup | `[x] Done` |
 | **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[x] Done` |
-| **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[ ] Not Started` |
+| **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[x] Done` |
 | **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[ ] Not Started` |
 | **Phase 7** | End-to-End Verification, APK Build & Device Smoke Test | `[ ] Not Started` |
 
@@ -186,33 +186,29 @@ Every item below must be removed or replaced during the listed phase:
 ### Phase 5 — UI/UX, Markdown Rendering, State Safety & Code Quality
 *Goal: Polish all interactions, prevent widget lifecycle crashes, and bring `flutter analyze` to 0 issues.*
 
-- [ ] **5.1 Dismiss keyboard when switching Edit -> Preview (`lib/screens/reader_screen.dart:241-245`)**
-  - Call `_editFocusNode.unfocus()` (and `FocusScope.of(context).unfocus()`) when tapping the **Preview** pill.
-- [ ] **5.2 Fix `CodeBlockBuilder` & `InlineCodeBuilder` (`lib/screens/reader_screen.dart:475-562`)**
-  - Align `HighlightView` background with `AppColors.lightCodeBg` / `AppColors.darkCodeBg` (override `root` key in theme map) so code blocks don't show a mismatched two-tone inner rectangle.
-  - Replace `InlineCodeBuilder`'s block-like `Container(child: Text(...))` with proper `MarkdownStyleSheet.code` styling so inline code wraps naturally inside multi-line paragraphs without layout overflow.
-  - Ensure `CodeBlockBuilder` handles fenced code blocks with no language tag and trailing whitespace cleanly.
-- [ ] **5.3 Handle Markdown links safely (`lib/screens/reader_screen.dart:318-347`)**
-  - Add `onTapLink` to `Markdown(...)` — e.g., show a SnackBar / copy URL or open with `url_launcher` (while keeping offline-first behavior clean and crash-free).
-- [ ] **5.4 Fix `mounted` guards after all `await` boundaries**
-  - `lib/screens/home_screen.dart`: lines `46`, `143`, `275` (before `setState()` in `finally` / post-await).
-  - `lib/screens/reader_screen.dart`: line `83` (before `setState()` in `finally`).
-- [ ] **5.5 Harden Recent Files persistence (`lib/screens/home_screen.dart:30-81`)**
-  - Decode each JSON item individually inside a `try/catch` so one malformed entry doesn't wipe the entire list.
-  - Cap recent files at a sensible limit (e.g., 30 entries).
-  - Note on Android cache paths in Recents: when a file is opened via `file_picker` SAF cache, either persist cleanly or handle missing cache files gracefully with the `"File no longer available"` message and list cleanup.
-- [ ] **5.6 Clean up deprecated APIs & dead code**
-  - Replace `.withOpacity(0.6)` at `reader_screen.dart:258,286` with `.withValues(alpha: 0.6)`.
-  - Remove unused `_originalText` field (`reader_screen.dart:35`) — or wire it to a subtle `"Edited"` indicator if helpful without violating PRD simplicity.
-  - Unify `ThemeData` in `main.dart` with `AppColors` (`scaffoldBackgroundColor`, `colorScheme`, `appBarTheme`) instead of relying solely on generic `ColorScheme.fromSeed`.
-  - Address Flutter 3.50 `material.dart` -> `material_ui.dart` deprecation note *only* if compatible with CI Flutter version (check compatibility with `flutter_markdown_plus` and CI Flutter version; keep `flutter analyze` clean).
+- [x] **5.1 Dismiss keyboard when switching Edit -> Preview (`lib/screens/reader_screen.dart`)**
+  - Called `_editFocusNode.unfocus()` and `FocusScope.of(context).unfocus()` on Preview pill tap, added `HitTestBehavior.opaque` to both pills, and guarded `addPostFrameCallback` focus request with `if (mounted && !_isPreviewMode)`.
+- [x] **5.2 Fix `CodeBlockBuilder` & `InlineCodeBuilder` (`lib/screens/reader_screen.dart`)**
+  - Overrode `visitElementAfterWithContext`, normalized language tags (`trim`, first whitespace token, lowercase), trimmed trailing code whitespace, and overrode `codeTheme['root']` `backgroundColor` with `AppColors.lightCodeBg` / `AppColors.darkCodeBg` to prevent two-tone inner rectangles.
+  - Replaced `InlineCodeBuilder`'s block-like `Container(child: Text(...))` with `MarkdownStyleSheet.code` styling (using `AppStyles.monospaceFontFamily`) so inline code wraps cleanly across multi-line paragraphs.
+- [x] **5.3 Handle Markdown links safely (`lib/screens/reader_screen.dart`)**
+  - Added `onTapLink` (`_handleLinkTap`) to `Markdown(...)` which copies the URL to `Clipboard` offline and shows a clear `SnackBar` (`hideCurrentSnackBar` before showing).
+- [x] **5.4 Fix `mounted` guards after all `await` boundaries**
+  - Audited and guarded every post-`await` `setState()`, `ScaffoldMessenger`, and `Navigator` call in `lib/screens/home_screen.dart` and `lib/screens/reader_screen.dart` (also updated `_saveAsCopy` / `_saveToFallbackDirectory` to hide active SnackBars before displaying the next one).
+- [x] **5.5 Harden Recent Files persistence (`lib/screens/home_screen.dart`)**
+  - Decoded each `SharedPreferences` `'recent_files'` JSON item inside an individual `try/catch`, skipped invalid/empty items without wiping valid entries, deduplicated by `filePath`, and capped recent files at `_maxRecentFiles = 30`. Missing files continue to show `"File no longer available"` and prune cleanly.
+- [x] **5.6 Clean up deprecated APIs & dead code**
+  - Replaced `.withOpacity(0.6)` with `.withValues(alpha: 0.6)`.
+  - Removed unused `_originalText` field from `ReaderScreen`.
+  - Unified light/dark `ThemeData` in `lib/main.dart` with `AppColors` (`scaffoldBackgroundColor`, `cardColor`, `dividerColor`, `colorScheme`, `appBarTheme`).
+  - Switched `lib/core/constants.dart` to `import 'dart:ui';` (no `material.dart` needed). Verified `package:material_ui/material_ui.dart` defines its own `ThemeData` incompatible with `flutter_markdown_plus 1.1.0`, so `package:flutter/material.dart` is intentionally kept with `// ignore: deprecated_member_use` to keep `flutter analyze` clean across all Flutter versions.
 
 **Phase 5 Verification Gate:**
-- [ ] `flutter analyze` returns **0 errors and 0 warnings** (no `unused_field`, no `withOpacity` deprecation, no missing `mounted` checks).
-- [ ] `rg -n "withOpacity\(|_originalText" lib/` returns **0 matches**.
-- [ ] Widget/unit tests verify:
-  - Corrupt JSON entry in `SharedPreferences` `'recent_files'` does not crash `HomeScreen` loading and valid entries still render.
-  - `ReaderScreen` switches Preview <-> Edit cleanly, renders empty state `"This file is empty."`, and renders code blocks with/without language tags without throwing.
+- [x] `flutter analyze` returns **0 errors and 0 warnings** across `lib/` and all Phase 2–5 tests (`test/widget_test.dart` is the sole remaining info item, slated for Phase 6).
+- [x] `rg -n "withOpacity\(|_originalText" lib/` returns **0 matches**.
+- [x] Widget tests (`test/home_screen_test.dart` & `test/reader_screen_test.dart`) verify:
+  - Corrupt JSON entries in `SharedPreferences` `'recent_files'` do not crash `HomeScreen` and valid entries still render (plus 30-entry cap & missing-file cleanup).
+  - `ReaderScreen` switches Preview <-> Edit cleanly with keyboard focus dismissal, renders empty state `"This file is empty."`, renders inline code and fenced code blocks with/without language tags without throwing, copies links offline, and saves incremented copies in non-cache directories (20/20 tests passing).
 
 ---
 

@@ -1,4 +1,6 @@
 import 'dart:io';
+// Kept on material.dart for compatibility with app ThemeData and flutter_markdown_plus.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +19,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const String _recentFilesKey = 'recent_files';
+  static const int _maxRecentFiles = 30;
   List<RecentFile> _recentFiles = [];
   bool _isLoading = true;
 
@@ -33,10 +36,30 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final jsonList = prefs.getStringList(_recentFilesKey);
-      if (jsonList != null && mounted) {
+      if (jsonList != null) {
+        final parsed = <RecentFile>[];
+        for (final item in jsonList) {
+          try {
+            final entry = RecentFile.fromJson(item);
+            if (entry.filePath.isNotEmpty && entry.fileName.isNotEmpty) {
+              parsed.add(entry);
+            }
+          } catch (e) {
+            debugPrint('Skipping malformed recent file entry: $e');
+          }
+        }
+        parsed.sort((a, b) => b.lastOpened.compareTo(a.lastOpened));
+        final seenPaths = <String>{};
+        final deduped = <RecentFile>[];
+        for (final entry in parsed) {
+          if (seenPaths.add(entry.filePath)) {
+            deduped.add(entry);
+            if (deduped.length >= _maxRecentFiles) break;
+          }
+        }
+        if (!mounted) return;
         setState(() {
-          _recentFiles = jsonList.map((item) => RecentFile.fromJson(item)).toList();
-          _recentFiles.sort((a, b) => b.lastOpened.compareTo(a.lastOpened));
+          _recentFiles = deduped;
         });
       }
     } catch (e) {
@@ -63,14 +86,20 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _addOrUpdateRecentFile(String filePath, String fileName) async {
     final now = DateTime.now();
     final index = _recentFiles.indexWhere((file) => file.filePath == filePath);
-    
+
     setState(() {
       if (index != -1) {
         _recentFiles.removeAt(index);
       }
-      _recentFiles.insert(0, RecentFile(filePath: filePath, fileName: fileName, lastOpened: now));
+      _recentFiles.insert(
+        0,
+        RecentFile(filePath: filePath, fileName: fileName, lastOpened: now),
+      );
+      if (_recentFiles.length > _maxRecentFiles) {
+        _recentFiles = _recentFiles.sublist(0, _maxRecentFiles);
+      }
     });
-    
+
     await _saveRecentFiles();
   }
 
@@ -87,22 +116,20 @@ class _HomeScreenState extends State<HomeScreen> {
         type: FileType.any,
       );
 
-      if (pickedFile == null) return;
+      if (!mounted || pickedFile == null) return;
 
       if (!isMarkdownFileName(pickedFile.name)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Please select a Markdown (.md or .markdown) file.'),
-            ),
-          );
-        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please select a Markdown (.md or .markdown) file.'),
+          ),
+        );
         return;
       }
 
       final filePath = pickedFile.path;
       if (filePath != null && filePath.isNotEmpty) {
-        _navigateToReader(filePath, pickedFile.name);
+        await _navigateToReader(filePath, pickedFile.name);
         return;
       }
 
@@ -128,25 +155,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _navigateToReader(String filePath, String fileName) async {
+  Future<void> _navigateToReader(String filePath, String fileName) async {
     final file = File(filePath);
     if (!await file.exists()) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('File no longer available')),
-        );
-        setState(() {
-          _recentFiles.removeWhere((item) => item.filePath == filePath);
-        });
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File no longer available')),
+      );
+      setState(() {
+        _recentFiles.removeWhere((item) => item.filePath == filePath);
+      });
       await _saveRecentFiles();
       return;
     }
 
+    if (!mounted) return;
     await _addOrUpdateRecentFile(filePath, fileName);
 
     if (!mounted) return;
-    
+
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => ReaderScreen(
@@ -155,7 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
-    
+
     if (mounted) {
       _loadRecentFiles();
     }

@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+// Kept on material.dart for flutter_markdown_plus ThemeData compatibility.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
@@ -35,10 +37,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   late ScrollController _previewScrollController;
   late ScrollController _editScrollController;
   late FocusNode _editFocusNode;
-  
+
   bool _isLoading = true;
   bool _isSaving = false;
-  String _originalText = '';
   bool _isPreviewMode = true;
 
   @override
@@ -69,7 +70,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final content = decodeMarkdownBytes(widget.initialBytes!);
         if (!mounted) return;
         setState(() {
-          _originalText = content;
           _editController.text = content;
         });
       } else if (widget.filePath != null && widget.filePath!.isNotEmpty) {
@@ -79,7 +79,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
           final content = decodeMarkdownBytes(bytes);
           if (!mounted) return;
           setState(() {
-            _originalText = content;
             _editController.text = content;
           });
         } else if (mounted) {
@@ -145,12 +144,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
     final savedFileName = p.basename(targetPath);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Saved to app folder: $savedFileName'),
-          duration: const Duration(seconds: 4),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Saved to app folder: $savedFileName'),
+            duration: const Duration(seconds: 4),
+          ),
+        );
     }
   }
 
@@ -176,9 +177,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
             await File(targetPath).writeAsBytes(bytes, flush: true);
             final savedFileName = p.basename(targetPath);
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Saved as $savedFileName')),
-              );
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(content: Text('Saved as $savedFileName')),
+                );
             }
             return;
           }
@@ -198,16 +201,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
         if (!mounted) return;
         if (savedUri == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Save canceled.')),
-          );
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(content: Text('Save canceled.')),
+            );
           return;
         }
 
         final displayName = _extractDisplayName(savedUri, suggestedName);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Saved as $displayName')),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Saved as $displayName')),
+          );
         return;
       } catch (e) {
         debugPrint('SAF saveFile failed ($e); attempting fallback directory...');
@@ -217,11 +224,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
         await _saveToFallbackDirectory(bytes);
       } catch (fallbackError) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to save file: $fallbackError'),
-            ),
-          );
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('Failed to save file: $fallbackError'),
+              ),
+            );
         }
       }
     } finally {
@@ -253,7 +262,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
         children: [
           Expanded(
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () {
+                _editFocusNode.unfocus();
+                FocusScope.of(context).unfocus();
                 setState(() {
                   _isPreviewMode = true;
                 });
@@ -268,9 +280,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   'Preview',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: _isPreviewMode 
-                        ? Colors.white 
-                        : textColor.withOpacity(0.6),
+                    color: _isPreviewMode
+                        ? Colors.white
+                        : textColor.withValues(alpha: 0.6),
                   ),
                 ),
               ),
@@ -278,12 +290,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
           Expanded(
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () {
                 setState(() {
                   _isPreviewMode = false;
                 });
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  _editFocusNode.requestFocus();
+                  if (mounted && !_isPreviewMode) {
+                    _editFocusNode.requestFocus();
+                  }
                 });
               },
               child: Container(
@@ -296,15 +311,33 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   'Edit',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: !_isPreviewMode 
-                        ? Colors.white 
-                        : textColor.withOpacity(0.6),
+                    color: !_isPreviewMode
+                        ? Colors.white
+                        : textColor.withValues(alpha: 0.6),
                   ),
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _handleLinkTap(String text, String? href, String title) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    if (href == null || href.trim().isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Link "$text" has no target URL.')),
+      );
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: href));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Copied link: $href'),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
@@ -328,44 +361,77 @@ class _ReaderScreenState extends State<ReaderScreen> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Markdown(
-        controller: _previewScrollController,
-        data: markdownData,
-        styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-          p: TextStyle(
-            fontSize: 15,
-            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-            height: 1.5,
-          ),
-          h1: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-          ),
-          h2: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-          ),
-          h3: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+    final primaryText = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+    final secondaryText = isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final codeBg = isDark ? AppColors.darkCodeBg : AppColors.lightCodeBg;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final primaryColor = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
+
+    return Markdown(
+      controller: _previewScrollController,
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+      data: markdownData,
+      onTapLink: _handleLinkTap,
+      styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+        p: TextStyle(
+          fontSize: 15,
+          color: primaryText,
+          height: 1.5,
+        ),
+        h1: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.bold,
+          color: primaryText,
+        ),
+        h2: TextStyle(
+          fontSize: 19,
+          fontWeight: FontWeight.bold,
+          color: primaryText,
+        ),
+        h3: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.bold,
+          color: primaryText,
+        ),
+        code: TextStyle(
+          fontFamily: AppStyles.monospaceFontFamily,
+          fontFamilyFallback: const ['monospace'],
+          fontSize: 13,
+          color: primaryText,
+          backgroundColor: codeBg,
+        ),
+        a: TextStyle(
+          color: primaryColor,
+          decoration: TextDecoration.underline,
+        ),
+        blockquote: TextStyle(
+          fontSize: 15,
+          color: secondaryText,
+          height: 1.5,
+        ),
+        blockquoteDecoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+          borderRadius: BorderRadius.circular(4),
+          border: Border(
+            left: BorderSide(color: primaryColor, width: 3),
           ),
         ),
-        builders: {
-          'pre': CodeBlockBuilder(isDark: isDark),
-          'code': InlineCodeBuilder(isDark: isDark),
-        },
+        tableBorder: TableBorder.all(color: borderColor),
+        horizontalRuleDecoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(width: 1.0, color: borderColor),
+          ),
+        ),
       ),
+      builders: {
+        'pre': CodeBlockBuilder(isDark: isDark),
+      },
     );
   }
 
   Widget _buildEditTab() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: TextField(
@@ -393,7 +459,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Widget _buildBottomBar() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-    
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       decoration: BoxDecoration(
@@ -496,9 +562,14 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
   bool isBlockElement() => true;
 
   @override
-  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
-    String language = '';
-    
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    var language = '';
+
     if (element.children != null && element.children!.isNotEmpty) {
       final firstChild = element.children!.first;
       if (firstChild is md.Element && firstChild.tag == 'code') {
@@ -508,7 +579,7 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
         }
       }
     }
-    
+
     if (language.isEmpty) {
       final className = element.attributes['class'];
       if (className != null && className.startsWith('language-')) {
@@ -516,13 +587,24 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
       }
     }
 
+    final normalizedLang = language
+        .trim()
+        .split(RegExp(r'\s+'))
+        .first
+        .toLowerCase();
     final codeText = element.textContent.trimRight();
+    final codeBg = isDark ? AppColors.darkCodeBg : AppColors.lightCodeBg;
+    final baseTheme = isDark ? atomOneDarkTheme : atomOneLightTheme;
+    final codeTheme = Map<String, TextStyle>.from(baseTheme);
+    codeTheme['root'] = (baseTheme['root'] ?? const TextStyle()).copyWith(
+      backgroundColor: codeBg,
+    );
 
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCodeBg : AppColors.lightCodeBg,
+        color: codeBg,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
@@ -530,46 +612,21 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
         ),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(7),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: HighlightView(
             codeText,
-            language: language.isNotEmpty ? language : 'plaintext',
-            theme: isDark ? atomOneDarkTheme : atomOneLightTheme,
+            language: normalizedLang.isNotEmpty ? normalizedLang : 'plaintext',
+            theme: codeTheme,
             padding: const EdgeInsets.all(12),
             textStyle: const TextStyle(
               fontFamily: AppStyles.monospaceFontFamily,
               fontFamilyFallback: ['monospace'],
               fontSize: 13,
+              height: 1.45,
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class InlineCodeBuilder extends MarkdownElementBuilder {
-  final bool isDark;
-
-  InlineCodeBuilder({required this.isDark});
-
-  @override
-  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCodeBg : AppColors.lightCodeBg,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        element.textContent,
-        style: TextStyle(
-          fontFamily: AppStyles.monospaceFontFamily,
-          fontFamilyFallback: const ['monospace'],
-          fontSize: 13,
-          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
         ),
       ),
     );

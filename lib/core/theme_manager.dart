@@ -1,3 +1,5 @@
+// Kept on material.dart for ThemeMode compatibility with flutter_markdown_plus.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
