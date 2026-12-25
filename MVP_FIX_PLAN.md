@@ -18,7 +18,7 @@
 | **Phase 4** | File Picker (SAF), UTF-8 Reading & Save-as-Copy Overhaul | `[x] Done` |
 | **Phase 5** | UI/UX, Markdown Rendering, State Safety & Code Quality | `[x] Done` |
 | **Phase 6** | Automated Tests, CI/CD Workflow & Documentation | `[x] Done` |
-| **Phase 7** | End-to-End Verification, APK Build & Device Smoke Test | `[ ] Not Started` |
+| **Phase 7** | End-to-End Verification, APK Build & Device Smoke Test | `[~] Verified Locally & CI (Pending Device Smoke Test)` |
 
 ### Baseline Tooling & Check Results
 - **Cloud VM Environment (verified):**
@@ -232,12 +232,15 @@ Every item below must be removed or replaced during the listed phase:
 ### Phase 7 — Final Verification & Release Checklist
 *Goal: Prove everything builds, passes all checks, and launches cleanly on Android.*
 
-- [ ] **7.1 Run `flutter pub get`** — ensure 0 resolution errors and no discontinued dependency warnings.
-- [ ] **7.2 Run `flutter analyze`** — ensure **0 errors, 0 warnings, 0 infos**.
-- [ ] **7.3 Run `flutter test`** — ensure **100% tests pass**.
-- [ ] **7.4 Run `flutter build apk --release`** — verify release APK builds cleanly in this VM without OOM or Gradle/Kotlin errors.
-- [ ] **7.5 Inspect generated APK** — verify `AndroidManifest.xml` merged permissions, bundled `JetBrainsMono` font assets, and `MainActivity` class presence inside `app-release.apk`.
-- [ ] **7.6 Commit & push to `main`** — verify GitHub Actions workflow passes end-to-end and produces `md-file-reader-apk`.
+- [x] **7.1 Run `flutter pub get`** — 0 resolution errors and 0 discontinued dependency warnings.
+- [x] **7.2 Run `flutter analyze`** — **0 issues found** (0 errors, 0 warnings, 0 infos).
+- [x] **7.3 Run `flutter test`** — **25/25 tests passed** (100%, 0 failures, 0 skipped).
+- [x] **7.4 Run `flutter build apk --release`** — built `build/app/outputs/flutter-apk/app-release.apk` (`55.9MB` / 54M on disk) cleanly in 178.2s with 0 OOM/Gradle/Kotlin errors.
+- [x] **7.5 Inspect generated APK** — verified in `app-release.apk`:
+  - Merged `AndroidManifest.xml` / `aapt2 dump badging`: `package="com.tomeshmandle.md_editor"`, `android:label="Offline MD Editor"`, `minSdkVersion="24"`, `targetSdkVersion="36"`, SAF `<queries>` present, and **0** `INTERNET` or `READ`/`WRITE`/`MANAGE_EXTERNAL_STORAGE` permissions.
+  - Bundled offline fonts: `assets/flutter_assets/assets/fonts/JetBrainsMono-Regular.ttf` and `JetBrainsMono-Bold.ttf`.
+  - Release DEX (`dexdump`): `Class descriptor : 'Lcom/tomeshmandle/md_editor/MainActivity;'` present.
+- [x] **7.6 Commit & push to `main` (CI verification)** — GitHub Actions run `51826111426` on commit `e9c2e7a` passed end-to-end (`5m52s`) and uploaded artifact **`md-file-reader-apk`** *(commit/push this Phase 7 checklist update if desired)*.
 - [ ] **7.7 User device smoke test** — install APK on Android phone and verify:
   1. App launches cleanly (light & dark system themes).
   2. Tapping `+` opens picker and loads `.md` file without storage permission errors.
